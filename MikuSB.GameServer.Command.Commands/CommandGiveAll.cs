@@ -739,4 +739,38 @@ public class CommandGiveAll : ICommands
 		DatabaseHelper.SaveDatabaseType(player.InventoryManager.InventoryData);
 		await arg.SendMsg(I18NManager.Translate("Game.Command.GiveAll.GiveAllItems", I18NManager.Translate("Word.Furniture"), furnitureItems.Count.ToString()));
 	}
+
+	/// <summary>
+	/// 解锁所有头像框（profile.json 里 Genre=10 的 headframe 系列）。
+	/// 头像框属于 ProfileData 家族，走 AddProfileItem 入背包即视为解锁。
+	/// 用法：/giveall frame [任意]（detail 忽略，-1 也行）。
+	/// </summary>
+	[CommandMethod("frame")]
+	public async ValueTask GiveAllFrame(CommandArg arg)
+	{
+		if (!(await arg.CheckOnlineTarget()))
+		{
+			return;
+		}
+		PlayerInstance player = arg.Target.Player;
+		List<BaseGameItemInfo> frames = new List<BaseGameItemInfo>();
+		foreach (ProfileExcel config in GameData.ProfileData.Values)
+		{
+			if ((ItemTypeEnum)config.Genre != ItemTypeEnum.TYPE_FRAME)
+			{
+				continue;
+			}
+			BaseGameItemInfo frame = await player.InventoryManager.AddProfileItem((ItemTypeEnum)config.Genre, config.Detail, config.Particular, config.Level, sendPacket: false);
+			if (frame != null)
+			{
+				frames.Add(frame);
+			}
+		}
+		if (frames.Count > 0)
+		{
+			await player.SendPacket(new PacketNtfCallScript(frames));
+		}
+		DatabaseHelper.SaveDatabaseType(player.InventoryManager.InventoryData);
+		await arg.SendMsg($"giveall frame: 已解锁 {frames.Count} 个头像框。");
+	}
 }
