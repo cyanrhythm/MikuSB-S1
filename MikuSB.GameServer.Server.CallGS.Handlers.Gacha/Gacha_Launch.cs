@@ -49,6 +49,16 @@ public class Gacha_Launch : ICallGSHandler
 
 	private const int UpSelectGetFlagIndex = 1;
 
+	/// <summary>
+	/// 十连保底档位开关：
+	///   true  = 保底提升到「本期最高稀有度」（该池的 5★ 或 6★，也就是金），
+	///           连续 9 抽没出金时，第 10 抽必出金。
+	///   false = 原版行为，十连只保紫（4★）。
+	/// 数据里每个卡池只会有 {3,4,5} 或 {3,4,6}，不会同时出现 5 和 6，
+	/// 所以 num（TopRarity）就是这一池的「金」。
+	/// </summary>
+	private const bool TenGuaranteeGold = true;
+
 	private static readonly Random Rng = new Random();
 
 	public async Task Handle(Connection connection, string param, ushort seqNo)
@@ -302,7 +312,8 @@ public class Gacha_Launch : ICallGSHandler
 			UpTarget = poolRarityRef,
 			TopRarity = num,
 			TopGenre = (gachaCfg.Tag?.FirstOrDefault() ?? 0),
-			TenGuaranteeRarity = 4
+			// TenGuaranteeGold=true 时保底=最高稀有度（金），否则保持原版只保紫。
+			TenGuaranteeRarity = TenGuaranteeGold ? num : 4
 		};
 	}
 
