@@ -2704,7 +2704,99 @@ _G.__ddDbg = function() return #tbDdList, nDdHit, nDdLog end";
 	/// </summary>
 	public const string StarWishHallFix = "-- 第 565 节：第 34 期「心愿栽培」准备星祈树 3/4 不推进\n-- 现象：102（神经调理）正常，103（返回基地大厅1层）永远 0/1，走到大厅也没反应；\n--       103 过掉之后 104（查看星祈树）点树同样没反应。\n-- 原因（客户端 140 版没跟上活动改版，三处死代码）：\n--   ① House.House.OnPlayerTrans / OnElevatorArrived / HouseTalk.CompleteBackToHallQuest\n--      的完成钩子写死老任务号 51/101，本期的 103 没有任何代码路径去上报。\n--   ② HouseFurniture.OnInteractedHallStarWishFurniture 第一行就是\n--      `if StarWishLogic:GetActId() ~= 127 then return false end`，\n--      本期 GetActId(=180/1) 是 1，点树直接 return，什么都不做。\n--   ③ StarWishLogic.CheckCondition 里 `if HouseTaskGuide:GetCurrentTask() == nil then return false`，\n--      而 GetCurrentTask 只在「遇到已完成的家园指引任务」时才返回非 nil，\n--      11 条指引全未完成 → 恒 nil → 所有星祈任务的 CheckCondition 恒 false。\n-- 做法：盯住「人在基地大厅」这个状态，103 或 104 在进行中就替客户端补一次\n--       StarWishLogic:SetStoryQuestCompleted(id, 1)，等价于正常流程那次上报。\n--       走的是官方接口，服务端写 180/(100+3*id) 并 sync 回来。\n-- 幂等：__MikuSwHallV2 标记 + done[id] 标记 + 12 秒节流。\n\nlocal LOG = \"D:/DSH/.tools/_swhall.log\"\nlocal function log(...)\n  local f = io.open(LOG, \"a\")\n  if not f then return end\n  local t = {}\n  for i = 1, select(\"#\", ...) do t[i] = tostring((select(i, ...))) end\n  f:write(string.format(\"[%d] \", os.time()), table.concat(t, \" \"), \"\\n\")\n  f:close()\nend\n\nif rawget(_G, \"__MikuSwHallV2\") == true then\n  return \"ok\"\nend\nrawset(_G, \"__MikuSwHallV2\", true)\n\nlocal HL = rawget(_G, \"HouseLogic\")\nlocal SL = rawget(_G, \"StarWishLogic\")\nlocal UE4 = rawget(_G, \"UE4\")\nlocal GI = rawget(_G, \"GetGameIns\")\nif type(HL) ~= \"table\" or type(SL) ~= \"table\" or type(UE4) ~= \"table\" or type(GI) ~= \"function\" then\n  log(\"skip: missing deps\", type(HL), type(SL), type(UE4), type(GI))\n  return \"ok\"\nend\n\n-- 本补丁负责的房内任务：103 走进大厅、104 查看星祈树（101/102 客户端自己能报）\nlocal TARGETS = { 103, 104 }\nlocal done = {}\nlocal lastAct = 0\nlocal lastState = \"\"\nlocal ticks = 0\n\nlocal function state()\n  local gm = nil\n  pcall(function() gm = HL:GetGameMode() end)\n  local level = \"?\"\n  local tags = -1\n  pcall(function()\n    local gi = GI()\n    level = UE4.UGameplayStatics.GetCurrentLevelName(gi, true)\n    local arr = UE4.UGameplayStatics.GetAllActorsOfClassWithTag(gi, UE4.AActor, \"StarWish_interact\")\n    tags = arr and arr:Length() or -1\n  end)\n  local prog = {}\n  for _, id in ipairs(TARGETS) do\n    local v = nil\n    pcall(function() v = SL:CheckInProgress(id) end)\n    prog[#prog + 1] = tostring(v)\n  end\n  local cur = nil\n  pcall(function() cur = SL:GetCurStoryQuest() end)\n  return level, (gm ~= nil), tostring(HL.nAreaId), tags, table.concat(prog, \",\"), tostring(cur)\nend\n\nlocal function tick()\n  ticks = ticks + 1\n  if ticks > 3600 then return end -- 最多看 1 小时（4s 一次）\n  pcall(function()\n    local level, inHouse, areaId, tags, prog, cur = state()\n    local sig = table.concat({ level, tostring(inHouse), areaId, tostring(tags), prog, cur }, \"|\")\n    if sig ~= lastState then\n      lastState = sig\n      log(\"state\", sig)\n    end\n    if (os.time() - lastAct) > 12 then\n      -- 只在「确实在大厅」时补，避免在作战/主界面误触发\n      local inHall = (tags > 0) or (inHouse and tostring(areaId) == \"0\")\n      if inHall then\n        for _, id in ipairs(TARGETS) do\n          if not done[id] then\n            local p = nil\n            pcall(function() p = SL:CheckInProgress(id) end)\n            if p == true then\n              local ok, err = pcall(function() return SL:SetStoryQuestCompleted(id, 1) end)\n              log(\"complete\" .. id, tostring(ok), tostring(err), \"level=\" .. level, \"tags=\" .. tostring(tags), \"area=\" .. areaId)\n              lastAct = os.time()\n              done[id] = ok\n              break\n            end\n          end\n        end\n      end\n    end\n  end)\n  pcall(function() UE4.Timer.Add(4.0, tick) end)\nend\n\nlog(\"install v2\", TARGETS[1], TARGETS[2])\npcall(function() UE4.Timer.Add(4.0, tick) end)\nreturn \"ok\"\n";
 
-	private static readonly string[] Order = new string[70]
+	/// <summary>
+	/// 悖论迷宫「选配增益」cost 22 → 15（客户端运行时）。
+	/// 客户端增益成本表在 pak 里、且服务端 Resources 的 .json 与客户端 .txt 结构不同，
+	/// 直接覆盖 pak 会把界面搞空（已验证）。这里在客户端运行时扫描与 buff/score/rogue
+	/// 相关的模块，把「同时含 buff 数字字段和 cost 数字字段、且 cost==22」的行改成 15，
+	/// 并在每次 UI.Open 前后各跑一遍（面板打开时读的是配置，先改再开即生效）。
+	/// 日志：F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_buffcost.log
+	/// 注意：本段不能用 + 尖括号 和号 单双引号（Send 会整条丢弃）。
+	/// </summary>
+	public const string RogueBuffCost = @"local LOG = [[F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_buffcost.log]]
+local function lg(s)
+local f = io.open(LOG, [[a]])
+if f then f:write(tostring(s)) f:write(string.char(10)) f:close() end
+end
+local function km(k)
+local l = string.lower(k)
+if string.find(l, [[buff]], 1, true) ~= nil then return true end
+if string.find(l, [[score]], 1, true) ~= nil then return true end
+if string.find(l, [[rogue]], 1, true) ~= nil then return true end
+return false
+end
+local function fix(tag, root)
+local seen = {}
+local nodes = 0
+local changed = 0
+local function scan(t, path, depth)
+if type(t) ~= [[table]] then return end
+if seen[t] == true then return end
+seen[t] = true
+nodes = nodes - (-1)
+if math.min(nodes, 8000) == 8000 then return end
+local costKey = nil
+local hasBuff = false
+for k, v in pairs(t) do
+if type(k) == [[string]] and type(v) == [[number]] then
+local l = string.lower(k)
+if string.find(l, [[buff]], 1, true) ~= nil then hasBuff = true end
+if string.find(l, [[cost]], 1, true) ~= nil then costKey = k end
+end
+end
+if costKey ~= nil and hasBuff == true and t[costKey] == 22 then
+t[costKey] = 15
+changed = changed - (-1)
+if math.min(changed, 12) == changed then
+lg(tag .. [[ ]] .. tostring(path) .. [[ key=]] .. tostring(costKey))
+end
+end
+if math.min(depth, 3) ~= 3 then
+for k, v in pairs(t) do
+if type(v) == [[table]] then scan(v, path .. [[.]] .. tostring(k), depth - (-1)) end
+end
+end
+end
+scan(root, tag, 0)
+return changed
+end
+local function run(tag)
+if rawget(_G, [[bMikuRbCostHit]]) == true then return end
+local total = 0
+for k, v in pairs(package.loaded) do
+if type(k) == [[string]] and type(v) == [[table]] and km(k) == true then
+local ok, n = pcall(fix, [[P:]] .. k, v)
+if ok then total = total - (-n) end
+end
+end
+for k, v in pairs(_G) do
+if type(k) == [[string]] and type(v) == [[table]] and km(k) == true then
+local ok, n = pcall(fix, [[G:]] .. k, v)
+if ok then total = total - (-n) end
+end
+end
+if total ~= 0 then
+rawset(_G, [[bMikuRbCostHit]], true)
+lg(tag .. [[ total=]] .. tostring(total))
+end
+end
+if rawget(_G, [[bMikuRbCost]]) ~= true then
+rawset(_G, [[bMikuRbCost]], true)
+pcall(run, [[install]])
+if type(UI) == [[table]] and type(UI.Open) == [[function]] then
+local old = UI.Open
+UI.Open = function(...)
+pcall(run, [[pre]])
+local r = table.pack(old(...))
+pcall(run, [[post]])
+return table.unpack(r, 1, r.n)
+end
+end
+end";
+
+
+
+	private static readonly string[] Order = new string[71]
 	{
 		"EventSystemGuard", "GlobalTimeWindows", "ActivityFaceQuiet", "DlcWindowFix",
 		"DlcMissionBoard", "DlcShopWindows", "DonoDuelArenaWindows", "DonoDuelBaseSpawn",
@@ -2724,7 +2816,7 @@ _G.__ddDbg = function() return #tbDdList, nDdHit, nDdLog end";
 		"SeasonBossYmirScene", "RmolPvpLoadingFix", "DonoDuelInteractName", "DonoDuelStarterFightBag",
 		"DonoDuelGuide64107", "DonoDuelAcceptStoryRetry", "DonoDuelGuideRetry", "DonoDuelAvatar",
 		"DonoDuelCardPop", "PalBuildSeqFallback",
-		"SkinRandomFix", "StarWishHallFix"
+		"SkinRandomFix", "StarWishHallFix", "RogueBuffCost"
 	};
 
 	/// <summary>
@@ -3500,6 +3592,9 @@ mikuRbKeepIdxInst()";
 				break;
 			case "Repression4NodeFix":
 				lua = Repression4NodeFix;
+				break;
+			case "RogueBuffCost":
+				lua = RogueBuffCost;
 				break;
 			default:
 				lua = ByName(name);

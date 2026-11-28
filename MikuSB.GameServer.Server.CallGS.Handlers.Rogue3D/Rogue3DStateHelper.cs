@@ -35,6 +35,13 @@ internal static class Rogue3DStateHelper
 
 	private static uint[]? ShuffledDailyBuffIds;
 
+	/// <summary>
+	/// 每日 buff 池固定项（ScoreBuffID）：爆电 20、射击·失衡 19、反应·正负 18、
+	/// 代价·报复 13、护盾·夺取 54、苔丝-绮幻 I 286。构建池子时把它们排到最前面，
+	/// 保证一定进入今日池（EnsureDailyBuffAttrs 取前 45 个写属性 124/51~65）。
+	/// </summary>
+	private static readonly uint[] FixedDailyBuffIds = new uint[6] { 20u, 19u, 18u, 13u, 54u, 286u };
+
 	public static void EnsureUavDefaults(PlayerInstance player, NtfSyncPlayer sync)
 	{
 		EnsureMinAttr(player, 3101u, 1u, sync);
@@ -121,7 +128,24 @@ internal static class Rogue3DStateHelper
 				}
 			}
 		}
-		ShuffledDailyBuffIds = list2.ToArray();
+		// 固定项排到最前（去重），再拼上洗牌后的其余项；
+		// EnsureDailyBuffAttrs 只取前 45 个，所以固定项一定在今日池里。
+		List<uint> ordered = new List<uint>(FixedDailyBuffIds.Length + list2.Count);
+		foreach (uint id in FixedDailyBuffIds)
+		{
+			if (!ordered.Contains(id))
+			{
+				ordered.Add(id);
+			}
+		}
+		foreach (uint id in list2)
+		{
+			if (!ordered.Contains(id))
+			{
+				ordered.Add(id);
+			}
+		}
+		ShuffledDailyBuffIds = ordered.ToArray();
 		return ShuffledDailyBuffIds;
 	}
 
