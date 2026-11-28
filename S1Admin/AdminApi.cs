@@ -238,6 +238,7 @@ public static class AdminApi
 				"players" => Player(method, array), 
 				"currencies" => Currencies(), 
 				"commands" => Commands(), 
+				"logisquad" => LogiSquad(), 
 				"console" => ConsoleCommand(body), 
 				"replay" => Replay(method, array, query, body), 
 				"loginbg" => LoginBg(method, body), 
@@ -516,6 +517,200 @@ public static class AdminApi
 			});
 		}
 		return Response.Json(new JsonObject { ["items"] = jsonArray }.ToJsonString());
+	}
+
+	/// <summary>
+	/// 「后勤小队」页面数据：小队列表（Particular 相同的 Detail 1/2/3 三张卡）+ 词条列表。
+	/// 名字从 all_language/ui/support.json（成员/squad 描述）与 ui.json（词条 Sift）取。
+	/// 只读，用于前端下拉框。
+	/// </summary>
+	private static Response LogiSquad()
+	{
+		string root = ResourceRoot();
+		Dictionary<string, string> supportNames = L10n("support.json");
+		Dictionary<string, string> uiNames = L10n("ui.json");
+		Dictionary<string, string> statNames = L10n("supportattribute.json");
+
+		string ShortKey(string i18n)
+		{
+			if (string.IsNullOrEmpty(i18n))
+			{
+				return "";
+			}
+			int dot = i18n.LastIndexOf('.');
+			return dot >= 0 ? i18n.Substring(dot + 1) : i18n;
+		}
+
+		string GetName(Dictionary<string, string> table, string key)
+		{
+			return (table != null && !string.IsNullOrEmpty(key) && table.TryGetValue(key, out string value)) ? value : "";
+		}
+
+		// supportattribute.json 是「攻击力提升%s%%」这种带占位符的模板，去掉占位/提升得到干净名字。
+		string StatName(Dictionary<string, string> table, string statKey)
+		{
+			string raw = GetName(table, statKey);
+			if (raw.Length == 0)
+			{
+				return "";
+			}
+			int cut = raw.IndexOf("提升", StringComparison.Ordinal);
+			if (cut > 0)
+			{
+				raw = raw.Substring(0, cut);
+			}
+			raw = raw.Replace("%s%%", "").Replace("%s", "").Trim().TrimEnd('，', ',', '：', ':', ' ');
+			return raw;
+		}
+
+		SortedDictionary<uint, Dictionary<uint, (uint Level, string I18n)>> squadsByPart = new SortedDictionary<uint, Dictionary<uint, (uint, string)>>();
+		try
+		{
+			string path = Path.Combine(root, "item", "templates", "support_card.json");
+			if (File.Exists(path))
+			{
+				using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+				foreach (JsonElement row in doc.RootElement.EnumerateArray())
+				{
+					if (ReadUInt(row, "Genre") != 3)
+					{
+						continue;
+					}
+					uint particular = ReadUInt(row, "Particular");
+					uint detail = ReadUInt(row, "Detail");
+					uint level = ReadUInt(row, "Level");
+					if (particular == 0 || detail == 0)
+					{
+						continue;
+					}
+					if (!squadsByPart.TryGetValue(particular, out Dictionary<uint, (uint, string)> members))
+					{
+						members = new Dictionary<uint, (uint, string)>();
+						squadsByPart[particular] = members;
+					}
+					if (!members.TryGetValue(detail, out var cur) || level > cur.Item1)
+					{
+						members[detail] = (level, ReadString(row, "I18n"));
+					}
+				}
+			}
+		}
+		catch
+		{
+		}
+
+		JsonArray squads = new JsonArray();
+		foreach (KeyValuePair<uint, Dictionary<uint, (uint, string)>> kv in squadsByPart)
+		{
+			JsonArray members = new JsonArray();
+			string squadName = null;
+			foreach (KeyValuePair<uint, (uint, string)> m in kv.Value.OrderBy((KeyValuePair<uint, (uint, string)> x) => x.Key))
+			{
+				string key = ShortKey(m.Value.Item2);
+				string name = GetName(supportNames, key);
+				string des = GetName(supportNames, key + "_des");
+				if (squadName == null && des.Length > 0)
+				{
+					int dash = des.IndexOf('-');
+					if (dash > 0)
+					{
+						squadName = des.Substring(0, dash);
+					}
+				}
+				members.Add(new JsonObject
+				{
+					["detail"] = (long)m.Key,
+					["name"] = name,
+					["level"] = (long)m.Value.Item1
+				});
+			}
+			squads.Add(new JsonObject
+			{
+				["id"] = (long)kv.Key,
+				["name"] = squadName ?? ("小队" + kv.Key),
+				["members"] = members
+			});
+		}
+
+		// affix.json 里同一属性会有多组数值（例：1/10/19 都是爆发能量获取率），而且 28~51 这批
+		// （治疗加成 / 护盾 / 附属单位强度 / 各元素伤害）根本没有 Sift 名字键。处理：
+		//   · 名字：优先 Sift→ui.json；没有就退回 statKey→supportattribute.json（去掉 %s 占位）。
+		//   · 去重：按 Sift（没有就按 statKey）合并，优先保留档位多（5 档）且最高档数值最大的那条。
+		Dictionary<string, (uint Id, string Name, int Tier, decimal Top)> affixBest = new Dictionary<string, (uint, string, int, decimal)>();
+		try
+		{
+			string path = Path.Combine(root, "item", "support", "affix.json");
+			if (File.Exists(path))
+			{
+				using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+				foreach (JsonElement row in doc.RootElement.EnumerateArray())
+				{
+					uint id = ReadUInt(row, "ID");
+					if (id == 0)
+					{
+						continue;
+					}
+					string sift = ReadString(row, "Sift");
+					string statKey = "";
+					int tier = 0;
+					decimal topValue = -1m;
+					foreach (JsonProperty prop in row.EnumerateObject())
+					{
+						if (prop.Name != "ID" && prop.Name != "Sift" && prop.Value.ValueKind == JsonValueKind.Object)
+						{
+							statKey = prop.Name;
+							tier = prop.Value.EnumerateObject().Count();
+							foreach (JsonProperty tierProp in prop.Value.EnumerateObject())
+							{
+								if (decimal.TryParse(tierProp.Name, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal dv) && dv > topValue)
+								{
+									topValue = dv;
+								}
+							}
+							break;
+						}
+					}
+					if (tier <= 0)
+					{
+						tier = 1;
+					}
+					string name = sift.Length > 0 ? GetName(uiNames, sift) : "";
+					if (name.Length == 0)
+					{
+						name = StatName(statNames, statKey);
+					}
+					if (name.Length == 0)
+					{
+						name = "词条" + id;
+					}
+					string dedupe = sift.Length > 0 ? sift : (statKey.Length > 0 ? statKey : ("id" + id));
+					if (!affixBest.TryGetValue(dedupe, out var cur) || tier > cur.Tier || (tier == cur.Tier && topValue > cur.Top))
+					{
+						affixBest[dedupe] = (id, name, tier, topValue);
+					}
+				}
+			}
+		}
+		catch
+		{
+		}
+
+		JsonArray affixes = new JsonArray();
+		foreach (var v in affixBest.Values.OrderBy((v) => v.Id))
+		{
+			affixes.Add(new JsonObject
+			{
+				["id"] = (long)v.Id,
+				["name"] = v.Name,
+				["tier"] = v.Tier
+			});
+		}
+
+		return Response.Json(new JsonObject
+		{
+			["squads"] = squads,
+			["affixes"] = affixes
+		}.ToJsonString());
 	}
 
 	private static Response ConsoleCommand(string body)
