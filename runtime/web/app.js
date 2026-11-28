@@ -30,6 +30,7 @@ const STRINGS = {
     'nav.accounts': '账号',
     'nav.online': '在线',
     'nav.replay': '活动复刻',
+    'nav.logisquad': '后勤小队',
     'nav.console': '控制台',
     'status.connecting': '连接中…',
     'status.offline': '未连接',
@@ -195,6 +196,7 @@ const STRINGS = {
     'quick.card16': '获得所有满级后勤（15级）',
     'quick.card': '获得所有后勤（1级）',
     'quick.profile': '获得所有个人资料',
+    'quick.frame': '解锁所有头像框',
     'quick.skinpart': '获得所有皮肤组件',
     'quick.weaponpart': '获得所有武器组件',
     'quick.call': '获得所有召唤道具',
@@ -234,6 +236,7 @@ const STRINGS = {
     'nav.accounts': 'Accounts',
     'nav.online': 'Online',
     'nav.replay': 'Era replay',
+    'nav.logisquad': 'Support squad',
     'nav.console': 'Console',
     'status.connecting': 'Connecting…',
     'status.offline': 'Offline',
@@ -398,6 +401,7 @@ const STRINGS = {
     'quick.card16': 'Grant all max-level cards',
     'quick.card': 'Grant all cards',
     'quick.profile': 'Grant all profiles',
+    'quick.frame': 'Unlock all avatar frames',
     'quick.skinpart': 'Grant all skin parts',
     'quick.weaponpart': 'Grant all weapon parts',
     'quick.call': 'Grant all summon items',
@@ -2361,6 +2365,7 @@ function applyShell() {
     ['accounts', 'nav.accounts'],
     ['online', 'nav.online'],
     ['replay', 'nav.replay'],
+    ['logisquad', 'nav.logisquad'],
     ['console', 'nav.console']
   ]
     .map(([name, key]) => '<a href="#/' + name + '" data-view="' + name + '">' + esc(t(key)) + '</a>')
@@ -3022,6 +3027,7 @@ const QUICK_ACTIONS = [
   { id: 'card16', cmd: 'giveall card -1 l16' },
   { id: 'card', cmd: 'giveall card -1' },
   { id: 'profile', cmd: 'giveall profile -1' },
+  { id: 'frame', cmd: 'giveall frame -1' },
   { id: 'skinpart', cmd: 'giveall skinpart -1' },
   { id: 'weaponpart', cmd: 'giveall weaponpart -1' },
   { id: 'call', cmd: 'giveall call -1' },
@@ -3105,6 +3111,111 @@ const ALL_QUICK_ACTIONS = QUICK_ACTIONS.concat(VIRCAPTURE_ACTIONS, GROWTH_ACTION
 // 按钮执行 /acttoken <期号> 9999 @UID，代币口径见 CommandActToken.EraTokens。
 const TOKEN_ERAS = [5, 6, 7, 8, 9, 10, 11, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 34, 35, 36];
 const TOKEN_AMOUNT = 9999;
+
+// ---------------------------------------------------------------------------------------------
+// support squad (后勤小队) — pick a squad + 3 affixes, grant the 3 max-level members at once
+// ---------------------------------------------------------------------------------------------
+
+async function renderLogisquad() {
+  setActiveTab('logisquad');
+  let data;
+  let online = { items: [] };
+  try { data = await api('/logisquad'); } catch (error) { data = { squads: [], affixes: [] }; }
+  try { online = await api('/online'); } catch (error) { /* target picker just stays empty */ }
+  const squads = (data && data.squads) || [];
+  const affixes = (data && data.affixes) || [];
+  const players = (online && online.items) || [];
+
+  const affixOptions = affixes
+    .map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name + '（#' + a.id + ' · ' + a.tier + '档）') + '</option>')
+    .join('');
+  const playerOptions = players
+    .map((p) => '<option value="' + esc(p.uid) + '">' + esc(p.uid + ' · ' + (p.name || '?')) + '</option>')
+    .join('');
+  const squadOptionHtml = (s) => '<option value="' + esc(s.id) + '">' + esc(s.name + '（#' + s.id + '）') + '</option>';
+
+  view.innerHTML =
+    '<h2>后勤小队发放</h2>' +
+    '<p class="note">选一个小队 → 分别选 3 个词条（对应成员卡的 1/2/3 号词条槽，档位默认最高）→ 把满级 3 名成员发到在线账号；重复发放会复用同一张卡并覆盖词条。</p>' +
+    '<div class="toolbar"><label>发放给 <select id="ls-uid">' + (playerOptions || '<option value="">（无在线玩家）</option>') + '</select></label></div>' +
+    '<div class="toolbar"><label>搜索 <input id="ls-search" type="text" placeholder="小队名 / 编号 / 成员" autocomplete="off" spellcheck="false"></label>' +
+    '<label>小队 <select id="ls-squad"></select></label></div>' +
+    '<div class="toolbar">' +
+      '<label>词条1 <select id="ls-a1">' + (affixOptions || '<option value="">—</option>') + '</select></label>' +
+      '<label>词条2 <select id="ls-a2">' + (affixOptions || '<option value="">—</option>') + '</select></label>' +
+      '<label>词条3 <select id="ls-a3">' + (affixOptions || '<option value="">—</option>') + '</select></label>' +
+    '</div>' +
+    '<div class="toolbar"><label><input type="checkbox" id="ls-dup"> 允许多份（不同词条各一套）</label><button id="ls-give">发放</button><button id="ls-refresh">刷新</button></div>' +
+    '<div class="toolbar"><label><input type="checkbox" id="ls-recycle"> 清理时分解返还</label><button id="ls-clean">清理未使用后勤（未装备的）</button></div>' +
+    '<p id="ls-members" class="note"></p>';
+
+  const byId = new Map(squads.map((s) => [String(s.id), s]));
+  const squadSelect = document.getElementById('ls-squad');
+  const squadSearch = document.getElementById('ls-search');
+  const updateMembers = () => {
+    const squad = byId.get(squadSelect.value);
+    const el = document.getElementById('ls-members');
+    if (!squad) { el.textContent = ''; return; }
+    el.textContent = '成员：' + (squad.members || []).map((m) => (m.name || ('成员' + m.detail))).join(' / ');
+  };
+  const fillSquads = (filter) => {
+    const q = (filter || '').trim().toLowerCase();
+    const matched = q
+      ? squads.filter((s) =>
+          String(s.id) === q ||
+          String(s.id).indexOf(q) >= 0 ||
+          (s.name || '').toLowerCase().indexOf(q) >= 0 ||
+          (s.members || []).some((m) => (m.name || '').toLowerCase().indexOf(q) >= 0))
+      : squads;
+    squadSelect.innerHTML = matched.length
+      ? matched.map(squadOptionHtml).join('')
+      : '<option value="">（无匹配）</option>';
+    updateMembers();
+  };
+  squadSelect.addEventListener('change', updateMembers);
+  squadSearch.addEventListener('input', () => fillSquads(squadSearch.value));
+  fillSquads('');
+  [['ls-a1', 0], ['ls-a2', 1], ['ls-a3', 2]].forEach(([id, index]) => {
+    const el = document.getElementById(id);
+    if (el && el.options.length > index) el.selectedIndex = index;
+  });
+
+  document.getElementById('ls-refresh').onclick = () => renderLogisquad().catch(reportError);
+  document.getElementById('ls-clean').onclick = async () => {
+    const uid = document.getElementById('ls-uid').value;
+    if (!uid) { toast('没有在线玩家，命令需要在线目标', true); return; }
+    if (!confirm('删除所有“未装备在任何角色上”的后勤卡（已装备的保留），继续？')) return;
+    const recycle = document.getElementById('ls-recycle').checked;
+    try {
+      const result = await api('/console', {
+        method: 'POST',
+        body: { command: '/logiclean' + (recycle ? ' -recycle' : '') + ' @' + uid }
+      });
+      toast((result.messages || []).join('\n') || '已清理');
+    } catch (error) {
+      toast(error.message, true);
+    }
+  };
+  document.getElementById('ls-give').onclick = async () => {
+    const uid = document.getElementById('ls-uid').value;
+    const squad = document.getElementById('ls-squad').value;
+    const a1 = document.getElementById('ls-a1').value;
+    const a2 = document.getElementById('ls-a2').value;
+    const a3 = document.getElementById('ls-a3').value;
+    const dup = document.getElementById('ls-dup').checked;
+    if (!uid) { toast('没有在线玩家，命令需要在线目标', true); return; }
+    if (!squad || !a1 || !a2 || !a3) { toast('缺少小队或词条数据', true); return; }
+    try {
+      const result = await api('/console', {
+        method: 'POST',
+        body: { command: '/logisquad ' + squad + ' ' + a1 + ' ' + a2 + ' ' + a3 + (dup ? ' -dup' : '') + ' @' + uid }
+      });
+      toast((result.messages || []).join('\n') || '已发放');
+    } catch (error) {
+      toast(error.message, true);
+    }
+  };
+}
 
 async function renderConsole(prefill) {
   setActiveTab('console');
@@ -3633,6 +3744,7 @@ async function route() {
     else if (parts[0] === 'online') await renderOnline();
     else if (parts[0] === 'players') await renderPlayer(Number(parts[1] || 0));
     else if (parts[0] === 'replay') await renderReplay();
+    else if (parts[0] === 'logisquad') await renderLogisquad();
     else if (parts[0] === 'console') await renderConsole();
     else await renderOverview();
   } catch (error) {
