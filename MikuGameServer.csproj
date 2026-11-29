@@ -6,11 +6,14 @@
   </PropertyGroup>
   <PropertyGroup>
     <LangVersion>14.0</LangVersion>
+    <Nullable>annotations</Nullable>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
     <CheckForOverflowUnderflow>False</CheckForOverflowUnderflow>
   </PropertyGroup>
   <PropertyGroup />
-  <ItemGroup />
+  <ItemGroup>
+    <Compile Remove="S1Admin/LuaGen/**/*.cs" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="MikuCommon">
       <HintPath>MikuCommon.dll</HintPath>
