@@ -8,61 +8,75 @@
 -- 注意：upvalue 名不能叫 old/oldOpen/r（DlcMainEntry 切期剥层会按这些名字剥包装）。
 local LOG = [[D:/DSH/.tools/sbymir.log]]
 local function sbylog(s)
-    local ok, f = pcall(io.open, LOG, [[a]])
-    if ok and f then
-        f:write(tostring(s))
-        f:write(string.char(10))
-        f:close()
-    end
+	local ok, f = pcall(io.open, LOG, [[a]])
+	if ok and f then
+		f:write(tostring(s))
+		f:write(string.char(10))
+		f:close()
+	end
 end
 local IDs = { 2501, 2511, 2521, 2531, 2541 }
 local SCENE = 7
 local function sbyfix()
-    local L = _G.SeasonBossLogic
-    if type(L) ~= [[table]] then return 0 end
-    local t = L.tbLevelCfg
-    if type(t) ~= [[table]] then return 0 end
-    local sd = L.tbSceneDataCfg
-    if type(sd) ~= [[table]] or type(sd[SCENE]) ~= [[table]] then return 0 end
-    local n = 0
-    for i = 1, #IDs do
-        local e = t[IDs[i]]
-        if type(e) == [[table]] and e.nSceneData ~= SCENE then
-            e.nSceneData = SCENE
-            n = n - (-1)
-        end
-    end
-    if n ~= 0 then sbylog([[fix scene ]] .. tostring(n)) end
-    return n
+	local L = _G.SeasonBossLogic
+	if type(L) ~= [[table]] then
+		return 0
+	end
+	local t = L.tbLevelCfg
+	if type(t) ~= [[table]] then
+		return 0
+	end
+	local sd = L.tbSceneDataCfg
+	if type(sd) ~= [[table]] or type(sd[SCENE]) ~= [[table]] then
+		return 0
+	end
+	local n = 0
+	for i = 1, #IDs do
+		local e = t[IDs[i]]
+		if type(e) == [[table]] and e.nSceneData ~= SCENE then
+			e.nSceneData = SCENE
+			n = n - -1
+		end
+	end
+	if n ~= 0 then
+		sbylog([[fix scene ]] .. tostring(n))
+	end
+	return n
 end
 local function sbywrap(name)
-    local L = _G.SeasonBossLogic
-    if type(L) ~= [[table]] then return end
-    if type(L[name]) ~= [[function]] then return end
-    local key = [[bMikuSbYmir_]] .. name
-    if _G[key] == true then return end
-    _G[key] = true
-    local sbyPrevFn = L[name]
-    L[name] = function(...)
-        local sbyPk = table.pack(sbyPrevFn(...))
-        pcall(sbyfix)
-        return table.unpack(sbyPk, 1, sbyPk.n)
-    end
-    sbylog([[wrap ]] .. name)
+	local L = _G.SeasonBossLogic
+	if type(L) ~= [[table]] then
+		return
+	end
+	if type(L[name]) ~= [[function]] then
+		return
+	end
+	local key = [[bMikuSbYmir_]] .. name
+	if _G[key] == true then
+		return
+	end
+	_G[key] = true
+	local sbyPrevFn = L[name]
+	L[name] = function(...)
+		local sbyPk = table.pack(sbyPrevFn(...))
+		pcall(sbyfix)
+		return table.unpack(sbyPk, 1, sbyPk.n)
+	end
+	sbylog([[wrap ]] .. name)
 end
 pcall(sbyfix)
 pcall(sbywrap, [[LoadBossLevelCfg]])
 pcall(sbywrap, [[LoadSceneDataCfg]])
 pcall(sbywrap, [[LoadCfg]])
 if type(_G.UI) == [[table]] and type(_G.UI.Open) == [[function]] and _G.bMikuSbYmirOpen ~= true then
-    _G.bMikuSbYmirOpen = true
-    local sbyPrevOpen = _G.UI.Open
-    _G.UI.Open = function(...)
-        pcall(sbywrap, [[LoadBossLevelCfg]])
-        pcall(sbywrap, [[LoadSceneDataCfg]])
-        local sbyPk2 = table.pack(sbyPrevOpen(...))
-        pcall(sbyfix)
-        return table.unpack(sbyPk2, 1, sbyPk2.n)
-    end
+	_G.bMikuSbYmirOpen = true
+	local sbyPrevOpen = _G.UI.Open
+	_G.UI.Open = function(...)
+		pcall(sbywrap, [[LoadBossLevelCfg]])
+		pcall(sbywrap, [[LoadSceneDataCfg]])
+		local sbyPk2 = table.pack(sbyPrevOpen(...))
+		pcall(sbyfix)
+		return table.unpack(sbyPk2, 1, sbyPk2.n)
+	end
 end
 return [[ok]]

@@ -12,62 +12,76 @@
 -- 注意：钩子里必须用包装前保存的原函数取配置，否则会自递归。
 local LOG = [[D:/DSH/.tools/rp4node.log]]
 local function rp4log(s)
-local ok, f = pcall(io.open, LOG, [[a]])
-if ok and f then
-f:write(tostring(s))
-f:write(string.char(10))
-f:close()
-end
+	local ok, f = pcall(io.open, LOG, [[a]])
+	if ok and f then
+		f:write(tostring(s))
+		f:write(string.char(10))
+		f:close()
+	end
 end
 local rp4orig = nil
 local rp4last = 0
 local function rp4apply(inst)
-local obj = inst and inst.Object
-if not obj then return 0 end
-local C = _G.Repression_Chapter
-if type(C) ~= [[table]] or type(rp4orig) ~= [[function]] then return 0 end
-local ok, cfg = pcall(rp4orig, C.GetChapterDifficult())
-if not ok or type(cfg) ~= [[table]] then return 0 end
-local n = 0
-for i, ch in ipairs(cfg) do
-local br = ch and ch.tbLevelBranch
-if type(br) == [[table]] then
-for j = 1, 4 do
-local key = [[Dot]] .. i .. [[_]] .. j
-local d = obj[key]
-if d then
-local v = br[j]
-local shown = false
-if type(v) == [[number]] and math.max(v, 0) == v and v ~= 0 then shown = true end
-pcall(function() d:SetVisibility(shown and 0 or 1) end)
-if shown then n = n - (-1) end
-end
-end
-end
-end
-return n
+	local obj = inst and inst.Object
+	if not obj then
+		return 0
+	end
+	local C = _G.Repression_Chapter
+	if type(C) ~= [[table]] or type(rp4orig) ~= [[function]] then
+		return 0
+	end
+	local ok, cfg = pcall(rp4orig, C.GetChapterDifficult())
+	if not ok or type(cfg) ~= [[table]] then
+		return 0
+	end
+	local n = 0
+	for i, ch in ipairs(cfg) do
+		local br = ch and ch.tbLevelBranch
+		if type(br) == [[table]] then
+			for j = 1, 4 do
+				local key = [[Dot]] .. i .. [[_]] .. j
+				local d = obj[key]
+				if d then
+					local v = br[j]
+					local shown = false
+					if type(v) == [[number]] and math.max(v, 0) == v and v ~= 0 then
+						shown = true
+					end
+					pcall(function()
+						d:SetVisibility(shown and 0 or 1)
+					end)
+					if shown then
+						n = n - -1
+					end
+				end
+			end
+		end
+	end
+	return n
 end
 local function rp4tick()
-local t = os.clock()
-local dt = t - rp4last
-if math.max(dt, 0.5) ~= dt then return end
-rp4last = t
-local U = _G.UI
-local top = U and U.GetTop and U.GetTop()
-if type(top) == [[table]] and top.sName == [[repression4]] then
-rp4apply(top)
-end
+	local t = os.clock()
+	local dt = t - rp4last
+	if math.max(dt, 0.5) ~= dt then
+		return
+	end
+	rp4last = t
+	local U = _G.UI
+	local top = U and U.GetTop and U.GetTop()
+	if type(top) == [[table]] and top.sName == [[repression4]] then
+		rp4apply(top)
+	end
 end
 if _G.bMikuRp4Fix ~= true then
-local C = _G.Repression_Chapter
-if type(C) == [[table]] and type(C.GetChapterCfgByDifficult) == [[function]] then
-rp4orig = C.GetChapterCfgByDifficult
-C.GetChapterCfgByDifficult = function(...)
-local cfg = rp4orig(...)
-pcall(rp4tick)
-return cfg
-end
-_G.bMikuRp4Fix = true
-rp4log([[installed]])
-end
+	local C = _G.Repression_Chapter
+	if type(C) == [[table]] and type(C.GetChapterCfgByDifficult) == [[function]] then
+		rp4orig = C.GetChapterCfgByDifficult
+		C.GetChapterCfgByDifficult = function(...)
+			local cfg = rp4orig(...)
+			pcall(rp4tick)
+			return cfg
+		end
+		_G.bMikuRp4Fix = true
+		rp4log([[installed]])
+	end
 end
