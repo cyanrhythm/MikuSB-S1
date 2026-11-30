@@ -27,7 +27,7 @@ public static partial class DlcClientPatches
 	private static readonly int[] Delays = new int[3] { 2500, 9000, 20000 };
 
 
-	private static readonly string[] Order = new string[75]
+	private static readonly string[] Order = new string[77]
 	{
 		"EventSystemGuard", "GlobalTimeWindows", "ActivityFaceQuiet", "DlcWindowFix",
 		"DlcMissionBoard", "DlcShopWindows", "DonoDuelArenaWindows", "DonoDuelBaseSpawn",
@@ -47,7 +47,7 @@ public static partial class DlcClientPatches
 		"SeasonBossYmirScene", "RmolPvpLoadingFix", "DonoDuelInteractName", "DonoDuelStarterFightBag",
 		"DonoDuelGuide64107", "DonoDuelAcceptStoryRetry", "DonoDuelGuideRetry", "DonoDuelAvatar",
 		"DonoDuelCardPop", "PalBuildSeqFallback",
-		"SkinRandomFix", "StarWishHallFix", "RogueBuffCost", "SnowGrowupFix", "BurstFull", "StaminaInfinite", "BossTeamUnlock"
+		"SkinRandomFix", "StarWishHallFix", "RogueBuffCost", "SnowGrowupFix", "BurstFull", "StaminaInfinite", "BossTeamUnlock", "PainEndStacks", "TessMirrorTime"
 	};
 
 	private static readonly JsonSerializerOptions PatchJsonOpts = new JsonSerializerOptions
@@ -376,6 +376,12 @@ public static partial class DlcClientPatches
 				break;
 			case "BossTeamUnlock":
 				lua = BossTeamUnlock;
+				break;
+			case "PainEndStacks":
+				lua = PainEndStacks;
+				break;
+			case "TessMirrorTime":
+				lua = TessMirrorTime;
 				break;
 			default:
 				lua = ByName(name);
