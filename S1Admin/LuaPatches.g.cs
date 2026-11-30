@@ -4337,17 +4337,7 @@ local r27 = rawget(c2, 2027)
 local r126 = rawget(c2, 2126)
 wy([[2027=]] .. tostring(r27 and r27.Id) .. [[ 2126=]] .. tostring(r126 and r126.Id))
 ";
-	public const string BossTeamUnlock = @"local LOG = [[F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_bossteam.log]]
-local function lg(s)
-	local f = io.open(LOG, [[a]])
-	if f then
-		f:write(tostring(s))
-		f:write(string.char(10))
-		f:close()
-	end
-end
-local seen = {}
-local function lockable(B)
+	public const string BossTeamUnlock = @"local function lockable(B)
 	B.CheckCardIsLock = function()
 		return false
 	end
@@ -4371,10 +4361,6 @@ local function patch()
 		local B = _G[nm]
 		if type(B) == [[table]] then
 			lockable(B)
-			if seen[nm] ~= B then
-				seen[nm] = B
-				lg([[bossteamunlock | patched ]] .. nm)
-			end
 		end
 	end
 end
@@ -4384,18 +4370,8 @@ local function tick()
 end
 pcall(patch)
 pcall(UE4.Timer.Add, 1.0, tick)
-lg([[bossteamunlock | installed]])
 ";
-	public const string BurstFull = @"local LOG = [[F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_burst.log]]
-local function lg(s)
-	local f = io.open(LOG, [[a]])
-	if f then
-		f:write(tostring(s))
-		f:write(string.char(10))
-		f:close()
-	end
-end
-local function localAbility()
+	public const string BurstFull = @"local function localAbility()
 	local ab = nil
 	pcall(function()
 		local gi = GetGameIns()
@@ -4451,7 +4427,6 @@ local function tick()
 	pcall(UE4.Timer.Add, 0.3, tick)
 end
 pcall(UE4.Timer.Add, 0.3, tick)
-lg([[burstfull | installed]])
 ";
 	public const string ChessWin = @"local CWLOG = [[D:/DSH/.tools/chesswin.log]]
 local function cwlog(s)
@@ -11062,19 +11037,9 @@ pcall(function()
 	end
 end)
 ";
-	public const string SnowGrowupFix = @"local LOG = [[F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_snow.log]]
-local function lg(s)
-	local f = io.open(LOG, [[a]])
-	if f then
-		f:write(tostring(s))
-		f:write(string.char(10))
-		f:close()
-	end
-end
-local snowAttr = nil
+	public const string SnowGrowupFix = @"local snowAttr = nil
 local lastAb = nil
 local prev = nil
-local lgN = 0
 local function localAbility()
 	local ab = nil
 	local ch = nil
@@ -11142,11 +11107,6 @@ local function resolveAttr(ab)
 		return nil
 	end
 	snowAttr = a
-	local nm = nil
-	pcall(function()
-		nm = a:GetName()
-	end)
-	lg([[snow7 | attr=]] .. tostring(nm))
 	return a
 end
 local function readAttr(ab, a, bMax)
@@ -11222,27 +11182,12 @@ local function tick()
 				end
 			end
 			if math.max(add, 0) == add and add ~= 0 then
-				local ok = addAttr(ab, a, add)
+				addAttr(ab, a, add)
 				local cur2 = readAttr(ab, a, false)
 				if cur2 ~= nil then
 					prev = cur2
 				else
 					prev = cur
-				end
-				if math.min(lgN, 300) ~= 300 then
-					lgN = lgN - -1
-					lg(
-						[[snow7 | d=]]
-							.. tostring(d)
-							.. [[ add=]]
-							.. tostring(add)
-							.. [[ ok=]]
-							.. tostring(ok)
-							.. [[ cur=]]
-							.. tostring(cur)
-							.. [[ mx=]]
-							.. tostring(mx)
-					)
 				end
 				pcall(UE4.Timer.Add, 0.1, tick)
 				return
@@ -11253,19 +11198,8 @@ local function tick()
 	pcall(UE4.Timer.Add, 0.1, tick)
 end
 pcall(UE4.Timer.Add, 0.1, tick)
-lg([[snow7 | installed]])
 ";
-	public const string StaminaInfinite = @"local LOG = [[F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_stamina.log]]
-local function lg(s)
-	local f = io.open(LOG, [[a]])
-	if f then
-		f:write(tostring(s))
-		f:write(string.char(10))
-		f:close()
-	end
-end
-local applyN = 0
-local function applyAll()
+	public const string StaminaInfinite = @"local function applyAll()
 	local pc = nil
 	pcall(function()
 		pc = UE4.UGameplayStatics.GetPlayerController(GetGameIns(), 0)
@@ -11299,7 +11233,6 @@ local function applyAll()
 				pcall(function()
 					UE4.UModifier.MakeModifier(3205004, ch.Ability, ch.Ability, ch.Ability, nil, L, L)
 				end)
-				applyN = applyN - -1
 			end
 		end
 	end
@@ -11309,7 +11242,6 @@ local function tick()
 	pcall(UE4.Timer.Add, 1.0, tick)
 end
 pcall(UE4.Timer.Add, 1.0, tick)
-lg([[stamina | installed]])
 ";
 	public const string StarWishHallFix = @"-- 第 565 节：第 34 期「心愿栽培」准备星祈树 3/4 不推进
 -- 现象：102（神经调理）正常，103（返回基地大厅1层）永远 0/1，走到大厅也没反应；

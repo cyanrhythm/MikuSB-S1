@@ -1,12 +1,3 @@
-local LOG = [[F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_burst.log]]
-local function lg(s)
-	local f = io.open(LOG, [[a]])
-	if f then
-		f:write(tostring(s))
-		f:write(string.char(10))
-		f:close()
-	end
-end
 local function localAbility()
 	local ab = nil
 	pcall(function()
@@ -63,4 +54,3 @@ local function tick()
 	pcall(UE4.Timer.Add, 0.3, tick)
 end
 pcall(UE4.Timer.Add, 0.3, tick)
-lg([[burstfull | installed]])

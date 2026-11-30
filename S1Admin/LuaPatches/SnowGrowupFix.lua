@@ -1,16 +1,6 @@
-local LOG = [[F:/OfflineLibrary/SnowBreakS1/S1/Client_User_Data/Saved/Logs/miku_snow.log]]
-local function lg(s)
-	local f = io.open(LOG, [[a]])
-	if f then
-		f:write(tostring(s))
-		f:write(string.char(10))
-		f:close()
-	end
-end
 local snowAttr = nil
 local lastAb = nil
 local prev = nil
-local lgN = 0
 local function localAbility()
 	local ab = nil
 	local ch = nil
@@ -78,11 +68,6 @@ local function resolveAttr(ab)
 		return nil
 	end
 	snowAttr = a
-	local nm = nil
-	pcall(function()
-		nm = a:GetName()
-	end)
-	lg([[snow7 | attr=]] .. tostring(nm))
 	return a
 end
 local function readAttr(ab, a, bMax)
@@ -158,27 +143,12 @@ local function tick()
 				end
 			end
 			if math.max(add, 0) == add and add ~= 0 then
-				local ok = addAttr(ab, a, add)
+				addAttr(ab, a, add)
 				local cur2 = readAttr(ab, a, false)
 				if cur2 ~= nil then
 					prev = cur2
 				else
 					prev = cur
-				end
-				if math.min(lgN, 300) ~= 300 then
-					lgN = lgN - -1
-					lg(
-						[[snow7 | d=]]
-							.. tostring(d)
-							.. [[ add=]]
-							.. tostring(add)
-							.. [[ ok=]]
-							.. tostring(ok)
-							.. [[ cur=]]
-							.. tostring(cur)
-							.. [[ mx=]]
-							.. tostring(mx)
-					)
 				end
 				pcall(UE4.Timer.Add, 0.1, tick)
 				return
@@ -189,4 +159,3 @@ local function tick()
 	pcall(UE4.Timer.Add, 0.1, tick)
 end
 pcall(UE4.Timer.Add, 0.1, tick)
-lg([[snow7 | installed]])
